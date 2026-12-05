@@ -178,5 +178,21 @@ def test_lidar_building_baseline():
     share[30, 30] = 1      # single noisy cell: removed by opening
     ndsm[30, 30] = 20
     b = lidar_building_polygons(share, ndsm, g3)
-    assert len(b) == 1
+    assert len(b) == 1 and b["lidar_mode"].iloc[0] == "class6"
+    assert b.geometry.iloc[0].area == pytest.approx(900)
+
+
+def test_lidar_building_baseline_without_class6():
+    g3 = Grid(X0, Y1, 40, 40, 3.0)
+    ndsm = np.zeros(g3.shape)
+    mr = np.zeros(g3.shape)
+    ndsm[5:15, 5:15] = 20                  # roof: single return, planar
+    mr[5, 5:15] = 0.4                      # mixed-return edge row is grown back
+    ndsm[20:30, 20:30] = 40                # leaf-off tree: multi-return
+    mr[20:30, 20:30] = 0.7
+    rough = np.zeros(g3.shape)
+    ndsm[30:38, 2:10] = 35                 # evergreen crown: single return but rough
+    rough[30:38, 2:10] = 12
+    b = lidar_building_polygons(np.zeros(g3.shape), ndsm, g3, multi_return=mr, rough=rough)
+    assert len(b) == 1 and b["lidar_mode"].iloc[0] == "ndsm"
     assert b.geometry.iloc[0].area == pytest.approx(900)

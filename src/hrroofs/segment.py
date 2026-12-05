@@ -122,7 +122,70 @@ def detect_device() -> str:
     return "cpu"
 
 
-class LangSamSegmenter(TileSegmenter):
+SAM_CHECKPOINTS = {
+    "vit_h": "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth",
+    "vit_l": "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_l_0b3195.pth",
+    "vit_b": "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_b_01ec64.pth",
+}
+
+
+class _SamBoxMixin:
+    predictor = None
+    torch = None
+    box_batch = 32
+
+    def _sam(self, rgb, boxes_xyxy):
+        """SAM masks + predicted IoU for xyxy pixel boxes (image already set)."""
+        torch = self.torch
+        if len(boxes_xyxy) == 0:
+            return np.zeros((0, *rgb.shape[:2]), bool), np.zeros(0)
+        ms, qs = [], []
+        boxes_xyxy = np.asarray(boxes_xyxy, dtype=np.float32)
+        for i in range(0, len(boxes_xyxy), self.box_batch):
+            b = torch.as_tensor(boxes_xyxy[i:i + self.box_batch])
+            tb = self.predictor.transform.apply_boxes_torch(b, rgb.shape[:2]).to(self.predictor.device)
+            masks, iou, _ = self.predictor.predict_torch(point_coords=None, point_labels=None,
+                                                         boxes=tb, multimask_output=False)
+            ms.append(masks[:, 0].cpu().numpy())
+            qs.append(iou[:, 0].float().cpu().numpy())
+        return np.concatenate(ms), np.concatenate(qs)
+
+
+class SamBoxSegmenter(_SamBoxMixin, TileSegmenter):
+    """Plain SAM (segment_anything) with footprint box prompts only -> "roof" masks.
+
+    Needs only Meta's checkpoint from dl.fbaipublicfiles.com (no GroundingDINO / BERT
+    from the Hugging Face CDN), so it runs where text prompting cannot."""
+
+    name = "segment_anything.box"
+
+    def __init__(self, model_type: str = "vit_b", checkpoint: str | None = None,
+                 device: str | None = None):
+        import torch
+        from segment_anything import SamPredictor, sam_model_registry
+
+        self.torch = torch
+        self.device = device or detect_device()
+        self.model_type = model_type
+        if checkpoint is None:
+            from .aoi import data_dir
+            from .fetch import download
+
+            url = SAM_CHECKPOINTS[model_type]
+            checkpoint = str(download(url, data_dir("models") / url.rsplit("/", 1)[1], expect=None))
+        sam = sam_model_registry[model_type](checkpoint=checkpoint).to(self.device)
+        self.predictor = SamPredictor(sam)
+
+    def segment(self, rgb, boxes, prompts):
+        if not len(boxes):
+            return []
+        with self.torch.inference_mode():
+            self.predictor.set_image(rgb)
+            masks, iou = self._sam(rgb, boxes)
+        return [("roof", m, float(q), "footprint_box") for m, q in zip(masks, iou, strict=True)]
+
+
+class LangSamSegmenter(_SamBoxMixin, TileSegmenter):
     """segment-geospatial LangSAM: GroundingDINO (text -> boxes) + SAM (boxes -> masks)."""
 
     name = "samgeo.LangSAM"
@@ -138,16 +201,6 @@ class LangSamSegmenter(TileSegmenter):
         if self.model._sam_version != 1:
             raise ValueError("use a SAM 1 model_type (vit_h / vit_l / vit_b)")
         self.predictor = self.model.sam  # segment_anything.SamPredictor
-
-    def _sam(self, rgb, boxes_xyxy):
-        torch = self.torch
-        if len(boxes_xyxy) == 0:
-            return np.zeros((0, *rgb.shape[:2]), bool), np.zeros(0)
-        b = torch.as_tensor(np.asarray(boxes_xyxy, dtype=np.float32))
-        tb = self.predictor.transform.apply_boxes_torch(b, rgb.shape[:2]).to(self.predictor.device)
-        masks, iou, _ = self.predictor.predict_torch(point_coords=None, point_labels=None,
-                                                     boxes=tb, multimask_output=False)
-        return masks[:, 0].cpu().numpy(), iou[:, 0].float().cpu().numpy()
 
     def segment(self, rgb, boxes, prompts):
         from PIL import Image

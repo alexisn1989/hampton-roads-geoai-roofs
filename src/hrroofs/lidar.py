@@ -3,7 +3,7 @@
 Default path is laspy + numpy + rasterio (PDAL optional, see ``pipelines/``).
 
 * points are read in chunks, reprojected once from the header CRS to EPSG:2284, clipped
-* noise classes 7 (low noise) and 18 (high noise) are dropped first
+* noise classes 7 (low noise) and 18 (high noise) and withheld points are dropped first
 * DSM  = max Z of first returns per cell (``np.maximum.at``)
 * DTM  = mean Z of class-2 ground per cell (``np.add.at`` sum / count)
 * only NaN cells are filled (``rasterio.fill.fillnodata``; cKDTree nearest as fallback)
@@ -242,6 +242,8 @@ def grid_laz(paths, grid: Grid, chunk_size: int = 2_000_000, despike_ft: float =
                 if tr is not None:
                     x, y = tr.transform(x, y)
                 inb = (x >= xmin) & (x < xmax) & (y >= ymin) & (y < ymax)
+                if "withheld" in pts.point_format.dimension_names:
+                    inb &= ~np.asarray(pts.withheld, bool)
                 if not inb.any():
                     continue
                 gps = np.asarray(pts.gps_time)[inb] if "gps_time" in pts.point_format.dimension_names else None
@@ -249,6 +251,19 @@ def grid_laz(paths, grid: Grid, chunk_size: int = 2_000_000, despike_ft: float =
                         np.asarray(pts.return_number)[inb], np.asarray(pts.number_of_returns)[inb], gps)
         log.info("gridded %s (%d pts so far)", Path(p).name, acc.n_points)
     return acc.finalize(despike_ft=despike_ft)
+
+
+def roughness(dsm: np.ndarray) -> np.ndarray:
+    """Local surface roughness: max - min of the 3x3 neighbourhood (ft).  Planar roofs
+    stay low (a 12:12 pitch rises 6 ft across 3 cells); tree crowns are rough."""
+    p = np.pad(dsm, 1, constant_values=np.nan)
+    h, w = dsm.shape
+    st = np.stack([p[1 + dy:1 + dy + h, 1 + dx:1 + dx + w] for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return np.nanmax(st, 0) - np.nanmin(st, 0)
 
 
 def upsample(a: np.ndarray, factor: int) -> np.ndarray:

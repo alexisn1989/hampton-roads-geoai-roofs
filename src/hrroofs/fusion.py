@@ -217,11 +217,13 @@ def footprint_delta(roofs, footprints, parcels, permits, r: Rasters, *, lidar_da
     empty = gpd.GeoDataFrame(columns=cols, geometry=[], crs=CRS)
     if roofs.empty:
         return empty
-    fp_union = unary_union(footprints.geometry.values) if len(footprints) else None
+    fp_geoms = footprints.geometry.values
+    tree = footprints.sindex if len(footprints) else None
     pieces = []
     for idx, row in roofs.iterrows():
         g = row.geometry
-        d = g.difference(fp_union) if fp_union is not None else g
+        near = tree.query(g, predicate="intersects") if tree is not None else []
+        d = g.difference(unary_union(fp_geoms[near])) if len(near) else g
         if d.is_empty:
             continue
         if opening_ft:
@@ -306,18 +308,47 @@ def impervious_spectral_baseline(parcels, grid: Grid, ndvi, ndsm, parcel_id: str
 
 
 # ------------------------------------------------------------------ LiDAR roof baseline
-def lidar_building_polygons(bldg_share, ndsm, grid3: Grid, simplify_ft: float = 1.5):
-    """Baseline roofs from LiDAR: class-6 share >= 0.5 and nDSM >= 6 ft, opened by one
-    3 ft cell, vectorized, >= 100 sqft."""
+def lidar_building_polygons(bldg_share, ndsm, grid3: Grid, multi_return=None, rough=None,
+                            simplify_ft: float = 1.5):
+    """Baseline roofs from LiDAR alone, on the 3 ft grid.
+
+    * ``class6`` mode (when the delivery has building classification): class-6 share
+      >= 0.5 and nDSM >= 6 ft.
+    * ``ndsm`` mode (the 2024 Hampton Roads delivery only has classes 1/2/7/18): nDSM
+      >= 6 ft, multi-return share <= 0.25 and 3x3 roughness <= 8 ft (rejects evergreen
+      crowns), opened by one cell, then grown one cell into roof-edge cells (mixed
+      returns) that are still >= 6 ft.
+    Polygons >= 100 sqft.  Returns (GeoDataFrame, mode)."""
     import geopandas as gpd
 
     from .vectorize import mask_to_polygons
 
-    m = (np.nan_to_num(bldg_share) >= LIDAR_BLDG_SHARE_MIN) & (np.nan_to_num(ndsm) >= LIDAR_BLDG_MIN_HEIGHT_FT)
-    m = _binary_open(m)
+    h = np.nan_to_num(ndsm) >= LIDAR_BLDG_MIN_HEIGHT_FT
+    has_class6 = np.mean(np.nan_to_num(bldg_share) >= LIDAR_BLDG_SHARE_MIN) > 0.01
+    if has_class6 or multi_return is None:
+        mode = "class6"
+        m = _binary_open((np.nan_to_num(bldg_share) >= LIDAR_BLDG_SHARE_MIN) & h)
+    else:
+        mode = "ndsm"
+        core = h & (np.nan_to_num(multi_return, nan=1.0) <= 0.25)
+        if rough is not None:
+            core &= np.nan_to_num(rough, nan=99) <= 8.0
+        core = _binary_open(core)
+        m = core | (_dilate(core) & h & (np.nan_to_num(multi_return, nan=1.0) <= 0.6))
     polys = mask_to_polygons(m, grid3.transform, simplify_ft, LIDAR_BLDG_MIN_AREA_SQFT)
-    return gpd.GeoDataFrame({"label": "roof", "score": 1.0, "source": "lidar_baseline"},
-                            index=range(len(polys)), geometry=polys, crs=CRS)
+    g = gpd.GeoDataFrame({"label": "roof", "score": 1.0, "source": "lidar_baseline",
+                          "lidar_mode": mode}, index=range(len(polys)), geometry=polys, crs=CRS)
+    return g
+
+
+def _dilate(m: np.ndarray) -> np.ndarray:
+    p = np.pad(m, 1, constant_values=False)
+    h, w = m.shape
+    out = m.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            out |= p[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
+    return out
 
 
 def _binary_open(m: np.ndarray) -> np.ndarray:

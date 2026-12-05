@@ -1,0 +1,22 @@
+{
+  "_comment": "Optional PDAL equivalent of hrroofs.lidar (default path is laspy + rasterio). Run per tile: pdal pipeline pipelines/ndsm_pdal.json --readers.las.filename=IN.laz --writers.gdal.filename=OUT_dsm.tif. Bounds/origin must match hrroofs.aoi.aoi_grids() (3 ft cells, EPSG:2284). The DTM is a second run with the 'expression' filter set to Classification == 2 and output_type mean.",
+  "pipeline": [
+    {"type": "readers.las", "filename": "in.laz"},
+    {"type": "filters.expression", "expression": "Classification != 7 && Classification != 18 && Withheld == 0"},
+    {"type": "filters.reprojection", "out_srs": "EPSG:2284"},
+    {"type": "filters.expression", "expression": "ReturnNumber == 1"},
+    {
+      "type": "writers.gdal",
+      "filename": "dsm_3ft.tif",
+      "resolution": 3.0,
+      "output_type": "max",
+      "data_type": "float32",
+      "nodata": -9999,
+      "origin_x": 12120960.0,
+      "origin_y": 3489600.0,
+      "width": 2504,
+      "height": 2228,
+      "gdalopts": "COMPRESS=DEFLATE,TILED=YES"
+    }
+  ]
+}
