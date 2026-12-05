@@ -1,0 +1,17 @@
+data/
+*.laz
+*.las
+*.tif
+*.tiff
+*.pth
+*.pt
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+build/
+dist/
+web/.screenshots/
