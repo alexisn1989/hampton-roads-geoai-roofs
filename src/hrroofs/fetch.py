@@ -365,49 +365,81 @@ def lidar_tile_grid_bounds(tile: LidarTile):
     return (x0, y0, x0 + 2500.0, y0 + 2500.0)
 
 
-def download(url: str, dest: Path, expect: str = "laz", chunk: int = 1 << 20) -> Path:
-    """Stream a file to ``dest`` (skips if present), validating the LAS signature."""
+def download(url: str, dest: Path, expect: str = "laz", chunk: int = 1 << 20,
+             attempts: int = 30) -> Path:
+    """Stream a file to ``dest`` (skips if present), resuming a ``.part`` file with HTTP
+    Range requests and validating the LAS signature.  USGS rockyweb serves one
+    connection per client at ~100-150 KB/s and answers extra connections with 429, so
+    downloads are sequential and resumable."""
     dest = Path(dest)
     if dest.exists() and dest.stat().st_size > 0:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
-    for attempt in range(5):
+    total = None
+    for attempt in range(attempts):
+        have = tmp.stat().st_size if tmp.exists() else 0
+        headers = {"Range": f"bytes={have}-"} if have else {}
         try:
-            r = get(url, expect=expect, stream=True, timeout=600)
-            with open(tmp, "wb") as f:
-                for b in r.iter_content(chunk):
-                    f.write(b)
+            r = session().get(url, headers=headers, stream=True, timeout=300)
+            if r.status_code == 416:  # already complete
+                pass
+            else:
+                if r.status_code in (429, 503):
+                    raise FetchError(f"HTTP {r.status_code}")
+                r.raise_for_status()
+                if "text/html" in r.headers.get("content-type", ""):
+                    raise FetchError("got HTML instead of data")
+                if have and r.status_code != 206:
+                    have = 0  # server ignored Range: start over
+                cr = r.headers.get("content-range", "")
+                if "/" in cr:
+                    total = int(cr.rsplit("/", 1)[1])
+                elif r.headers.get("content-length"):
+                    total = have + int(r.headers["content-length"])
+                with open(tmp, "ab" if have else "wb") as f:
+                    for b in r.iter_content(chunk):
+                        f.write(b)
+            size = tmp.stat().st_size
+            if total is not None and size < total:
+                raise FetchError(f"short read {size}/{total}")
             if expect == "laz":
                 with open(tmp, "rb") as f:
                     if f.read(4) != b"LASF":
+                        tmp.unlink()
                         raise FetchError(f"{url}: not a LAS/LAZ file")
             tmp.replace(dest)
             return dest
         except (FetchError, requests.RequestException) as e:
-            log.warning("download %s failed (%s), attempt %d", url, e, attempt + 1)
-            time.sleep(min(120, 5 * 2 ** attempt))
+            wait = min(120, 5 * 2 ** min(attempt, 5))
+            log.warning("download %s: %s (attempt %d), retry in %ss", dest.name, e, attempt + 1, wait)
+            time.sleep(wait)
     raise FetchError(f"download failed: {url}")
 
 
-def fetch_lidar(aoi_bounds_2284, allow_old_lidar: bool = False, out_dir: Path | None = None):
-    """Download the LiDAR tiles covering the AOI.  Returns (paths, label, tiles)."""
+def fetch_lidar(aoi_geom_2284, allow_old_lidar: bool = False, out_dir: Path | None = None):
+    """Download the LiDAR tiles intersecting the AOI polygon (EPSG:2284 shapely geometry
+    or bounds tuple).  Returns (paths, label, tiles)."""
     from pyproj import Transformer
+    from shapely.geometry import box
 
+    geom = box(*aoi_geom_2284) if isinstance(aoi_geom_2284, (tuple, list)) else aoi_geom_2284
+    b = geom.bounds
     tr = Transformer.from_crs(CRS, "EPSG:4326", always_xy=True)
-    xs = [aoi_bounds_2284[0], aoi_bounds_2284[2]]
-    ys = [aoi_bounds_2284[1], aoi_bounds_2284[3]]
-    lon, lat = tr.transform([xs[0], xs[1], xs[0], xs[1]], [ys[0], ys[0], ys[1], ys[1]])
+    lon, lat = tr.transform([b[0], b[2], b[0], b[2]], [b[1], b[1], b[3], b[3]])
     bbox_ll = (min(lon), min(lat), max(lon), max(lat))
     tiles, label = select_lidar_tiles(tnm_lidar_tiles(bbox_ll), allow_old_lidar)
     keep = []
     for t in tiles:
         tb = lidar_tile_grid_bounds(t) if t.is_2024 else None
-        if tb is None or not (tb[2] <= aoi_bounds_2284[0] or tb[0] >= aoi_bounds_2284[2]
-                              or tb[3] <= aoi_bounds_2284[1] or tb[1] >= aoi_bounds_2284[3]):
+        if tb is None or box(*tb).intersects(geom):
             keep.append(t)
+    keep.sort(key=lambda t: t.url)
     out_dir = out_dir or data_dir("raw/laz")
-    paths = [download(t.url, out_dir / t.url.rsplit("/", 1)[-1]) for t in keep]
+    paths = []
+    for i, t in enumerate(keep, 1):
+        log.info("LiDAR tile %d/%d %s", i, len(keep), t.url.rsplit("/", 1)[-1])
+        paths.append(download(t.url, out_dir / t.url.rsplit("/", 1)[-1]))
     return paths, label, keep
 
 
