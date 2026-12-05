@@ -1,4 +1,4 @@
-data/
+/data/
 *.laz
 *.las
 *.tif

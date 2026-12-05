@@ -103,7 +103,25 @@ def test_delta_area_height_thresholds():
     assert d["GPIN"].iloc[0] == "P1"
     assert d["tier"].iloc[0] == TIER_NO_PERMIT
     assert d["ndsm_med_ft"].iloc[0] == pytest.approx(12)
+    assert d["kind"].iloc[0] == "attached to footprint"
     assert "owner" not in d.columns
+
+
+def test_delta_kind_missing_building():
+    chm, mr = base_rasters()
+    chm[100:140, 100:140] = 20            # a whole house with no footprint
+    fp = gpd.GeoDataFrame(geometry=[bx(10, 10, 30, 30)], crs=CRS)
+    roofs = gpd.GeoDataFrame({"source": ["sam"]}, geometry=[bx(100, 100, 140, 140)], crs=CRS)
+    parcels = gpd.GeoDataFrame({"GPIN": ["P1"]}, geometry=[bx(0, 0, 200, 200)], crs=CRS)
+    d = footprint_delta(roofs, fp, parcels, None, Rasters(G, chm, mr), lidar_date="2024-02-01",
+                        imagery_date="2024-01-01", footprint_date="2023-01-01")
+    assert len(d) == 1 and d["kind"].iloc[0] == "not in footprint layer"
+    assert d["area_sqft"].iloc[0] == pytest.approx(1600)
+    # a small shed footprint touching the missing house does not make it an "addition"
+    shed = gpd.GeoDataFrame(geometry=[bx(10, 10, 30, 30), bx(140, 110, 150, 120)], crs=CRS)
+    d2 = footprint_delta(roofs, shed, parcels, None, Rasters(G, chm, mr), lidar_date="2024-02-01",
+                         imagery_date="2024-01-01", footprint_date="2023-01-01")
+    assert d2["kind"].iloc[0] == "not in footprint layer"
 
 
 def test_delta_height_unverified_when_lidar_older():
@@ -196,3 +214,13 @@ def test_lidar_building_baseline_without_class6():
     b = lidar_building_polygons(np.zeros(g3.shape), ndsm, g3, multi_return=mr, rough=rough)
     assert len(b) == 1 and b["lidar_mode"].iloc[0] == "ndsm"
     assert b.geometry.iloc[0].area == pytest.approx(900)
+
+
+def test_delta_leafoff_ndvi_veto():
+    r, fp, roofs, parcels = _delta_setup()
+    ndvi = np.zeros(G.shape, np.float32)
+    ndvi[20:60, 60:80] = 0.6               # the "addition" is actually an evergreen crown
+    r.ndvi_leafoff = ndvi
+    kw = dict(lidar_date="2024-02-01", imagery_date="2024-01-01", footprint_date="2023-01-01")
+    assert len(footprint_delta(roofs, fp, parcels, None, r, **kw)) == 1          # no veto set
+    assert len(footprint_delta(roofs, fp, parcels, None, r, ndvi_leafoff_max=0.3, **kw)) == 0

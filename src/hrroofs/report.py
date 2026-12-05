@@ -72,9 +72,13 @@ def update_readme(readme: Path, block: str) -> bool:
     return False
 
 
-def to_web_geojson(gdf, path, columns, precision: int = 7):
-    """Write a small EPSG:4326 GeoJSON for the MapLibre viewer."""
-    g = gdf[[c for c in columns if c in gdf] + ["geometry"]].to_crs(4326)
+def to_web_geojson(gdf, path, columns, precision: int = 7, simplify_ft: float = 0.0):
+    """Write a small EPSG:4326 GeoJSON for the MapLibre viewer (display copy only:
+    ``simplify_ft`` simplifies in EPSG:2284 feet before reprojecting)."""
+    g = gdf[[c for c in columns if c in gdf] + ["geometry"]]
+    if simplify_ft:
+        g = g.assign(geometry=g.geometry.simplify(simplify_ft, preserve_topology=True))
+    g = g.to_crs(4326)
     for c in g.columns:
         if c != "geometry" and g[c].dtype.kind == "f":
             g[c] = g[c].round(2)

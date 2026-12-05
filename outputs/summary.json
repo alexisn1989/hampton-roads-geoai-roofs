@@ -1,0 +1,47 @@
+{
+  "roof_source": "sam_cpu_vitb_boxes",
+  "segmentation_run": {
+    "backend": "segment_anything.box",
+    "model_type": "vit_b",
+    "device": "cpu",
+    "prompts": {
+      "footprint": 3369,
+      "lidar": 617
+    },
+    "seconds": 1154.6,
+    "n_polygons": 4071,
+    "by_source": {
+      "footprint_box": 3492,
+      "lidar_box": 579
+    }
+  },
+  "lidar": "VA_HamptonRoads_B23/VA_HamptonRoads_1_B23 (3DEP 2024 Hampton Roads)",
+  "lidar_acquired": [
+    "2024-02-19",
+    "2024-02-19"
+  ],
+  "imagery_leafoff": "VBMP2025_WGS (Spring 2025 (leaf-off))",
+  "imagery_leafon": [
+    "m_3607606_se_18_060_20231009 2023-10-09"
+  ],
+  "footprint_layer_date": "2025-02-11",
+  "n_parcels": 2061,
+  "n_roofs": 3604,
+  "overhang_roofs_ge25_leafoff": 944,
+  "overhang_roofs_ge25_leafon": 1855,
+  "possible_additions": {
+    "height unverified": 914,
+    "no permit on record": 551,
+    "permit found": 48
+  },
+  "structures_not_in_footprint_layer": {
+    "no permit on record": 61,
+    "height unverified": 16,
+    "permit found": 5
+  },
+  "nonresidential_delta_pieces": 271,
+  "ndvi_leafoff_veto": 0.407,
+  "impervious_ratio_median": 0.34547155318042405,
+  "impervious_ratio_ndvi_median": 0.34335548172757474,
+  "metrics_status": "pending ground truth"
+}

@@ -35,6 +35,9 @@ PERMIT_WORK_EXCLUDE = ("Reroof/Solar Panels", "Demolition", "Asbestos Abatement"
 TIER_NO_PERMIT = "no permit on record"
 TIER_PERMIT = "permit found"
 TIER_UNVERIFIED = "height unverified"
+KIND_ATTACHED = "attached to footprint"
+KIND_MISSING = "not in footprint layer"
+ATTACHED_MAX_GAP_FT = 3.0
 
 
 # ------------------------------------------------------------------------ rasterizing
@@ -91,6 +94,7 @@ class Rasters:
     bldg_share: np.ndarray | None = None
     tree_mask: np.ndarray | None = None   # LangSAM "tree", bool
     ndvi: np.ndarray | None = None        # NAIP leaf-on NDVI
+    ndvi_leafoff: np.ndarray | None = None  # VBMP 2025 colour-infrared NDVI (leaf-off)
 
 
 def vegetation_leafoff(r: Rasters) -> np.ndarray:
@@ -197,8 +201,17 @@ def relevant_permits(permits: pd.DataFrame, since) -> pd.DataFrame:
 
 def footprint_delta(roofs, footprints, parcels, permits, r: Rasters, *, lidar_date, imagery_date,
                     footprint_date, parcel_id: str = "GPIN", addresses: pd.DataFrame | None = None,
-                    opening_ft: float = ADDITION_OPENING_FT):
+                    opening_ft: float = ADDITION_OPENING_FT, ndvi_leafoff_max: float | None = None):
     """Candidate additions: AI roof minus official footprint, filtered and tiered.
+
+    ``kind`` separates a piece touching an official footprint at least as large as itself
+    (``attached to footprint``: the possible-addition case) from a free-standing structure the footprint layer lacks
+    (``not in footprint layer``: whole houses, garages, sheds).
+
+    With ``ndvi_leafoff_max`` and ``r.ndvi_leafoff``, pieces whose median leaf-off NDVI
+    exceeds it are dropped: evergreen crowns are single-return and smooth enough to pass
+    the LiDAR tests, but roofs are never green in March, while bare deciduous branches
+    over a real addition are not green either.
 
     Pieces must be > 100 sqft (after a ``opening_ft`` morphological opening that removes
     registration slivers), with median nDSM > 8 ft and low multi-return share.  If the
@@ -212,7 +225,8 @@ def footprint_delta(roofs, footprints, parcels, permits, r: Rasters, *, lidar_da
 
     check_crs(roofs)
     check_crs(footprints)
-    cols = [parcel_id, "address", "area_sqft", "ndsm_med_ft", "multi_return_med", "tier",
+    cols = [parcel_id, "address", "kind", "area_sqft", "ndsm_med_ft", "multi_return_med",
+            "ndvi_leafoff_med", "tier",
             "height_verified", "n_permits", "permit_numbers", "roof_source"]
     empty = gpd.GeoDataFrame(columns=cols, geometry=[], crs=CRS)
     if roofs.empty:
@@ -230,7 +244,14 @@ def footprint_delta(roofs, footprints, parcels, permits, r: Rasters, *, lidar_da
             d = d.buffer(-opening_ft, join_style="mitre").buffer(opening_ft, join_style="mitre")
         for part in getattr(d, "geoms", [d]):
             if part.geom_type == "Polygon" and part.area > ADDITION_MIN_AREA_SQFT:
+                # attached = touches a footprint at least as large as the piece (an addition
+                # is smaller than its house; a whole missing house next to a small garage
+                # footprint is not an addition)
+                touch = any(part.distance(fp_geoms[i]) <= ATTACHED_MAX_GAP_FT
+                            and fp_geoms[i].area >= part.area
+                            for i in (tree.query(part.buffer(ATTACHED_MAX_GAP_FT)) if tree is not None else []))
                 pieces.append({"roof_idx": idx, "roof_source": row.get("source", "sam"),
+                               "kind": KIND_ATTACHED if touch else KIND_MISSING,
                                "geometry": part})
     if not pieces:
         return empty
@@ -240,6 +261,12 @@ def footprint_delta(roofs, footprints, parcels, permits, r: Rasters, *, lidar_da
     gdf["ndsm_med_ft"] = _group_median(r.chm, labels, n)
     gdf["multi_return_med"] = _group_median(r.multi_return, labels, n)
     gdf["area_sqft"] = gdf.geometry.area
+    if r.ndvi_leafoff is not None:
+        gdf["ndvi_leafoff_med"] = _group_median(r.ndvi_leafoff, labels, n)
+        if ndvi_leafoff_max is not None:
+            gdf = gdf[~(gdf["ndvi_leafoff_med"] > ndvi_leafoff_max)].copy()
+    else:
+        gdf["ndvi_leafoff_med"] = np.nan
     low_mr = gdf["multi_return_med"].fillna(1.0) < ADDITION_MAX_MULTI_RETURN
     ht_ok = (gdf["ndsm_med_ft"] > ADDITION_MIN_HEIGHT_FT) & low_mr
     lidar_older = (_to_date(lidar_date) is not None and _to_date(imagery_date) is not None

@@ -120,9 +120,10 @@ const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v) ? "�
 
 function popupHtml(layer, p) {
   if (layer === "flags") {
-    return `<b>Possible addition #${p.flag_id}</b><table>
+    const title = p.kind === "not in footprint layer" ? "Structure not in footprint layer" : "Possible addition";
+    return `<b>${title} #${p.flag_id}</b><table>
       <tr><td>Address</td><td>${p.address ?? "–"}</td></tr><tr><td>GPIN</td><td>${p.GPIN}</td></tr>
-      <tr><td>Tier</td><td>${p.tier}</td></tr><tr><td>Area</td><td>${fmt(p.area_sqft, 0)} sqft</td></tr>
+      <tr><td>Kind</td><td>${p.kind}</td></tr><tr><td>Tier</td><td>${p.tier}</td></tr><tr><td>Area</td><td>${fmt(p.area_sqft, 0)} sqft</td></tr>
       <tr><td>Median nDSM</td><td>${fmt(p.ndsm_med_ft)} ft</td></tr><tr><td>Permits since footprints</td><td>${p.n_permits}</td></tr>
       <tr><td>Year built</td><td>${fmt(p.year_built, 0)}</td></tr></table><i>Candidate for review only.</i>`;
   }
@@ -161,7 +162,8 @@ function showSummary(s) {
     ["Footprints", `HRGeo layer ${s.footprint_layer_date}`],
     ["Roofs", s.n_roofs.toLocaleString()],
     ["≥25% overhang", `${s.overhang_roofs_ge25_leafoff} leaf-off · ${s.overhang_roofs_ge25_leafon} leaf-on`],
-    ["Flags", Object.entries(s.possible_additions).map(([k, v]) => `${v} ${k}`).join(" · ")],
+    ["Possible additions", Object.entries(s.possible_additions).map(([k, v]) => `${v} ${k}`).join(" · ")],
+    ["Not in footprints", Object.entries(s.structures_not_in_footprint_layer).map(([k, v]) => `${v} ${k}`).join(" · ")],
     ["Metrics", s.metrics_status],
   ];
   dl.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
