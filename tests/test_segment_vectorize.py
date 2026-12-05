@@ -9,8 +9,11 @@ from hrroofs.lidar import write_raster
 from hrroofs.segment import (
     TileSegmenter,
     Window,
+    box_prompts,
+    clip_to_box,
     footprint_boxes,
     inner_edges,
+    lidar_seed_prompts,
     segment_raster,
     tile_windows,
     touches_inner_edge,
@@ -132,3 +135,46 @@ def test_footprint_boxes_only_whole_footprints():
     b, ids = footprint_boxes(fp, tt, 1024, 1024, pad_ft=4)
     assert ids == [0]
     assert b[0] == pytest.approx([96, 166, 144, 204])
+
+
+def test_clip_mask_to_prompt_box():
+    m = np.ones((50, 50), bool)
+    c = clip_to_box(m, (10.2, 5.0, 20.0, 15.7), margin_px=2)
+    assert c.sum() == 15 * 14  # rows 3..17 (floor 5 - 2, ceil 15.7 + 2), cols 8..21
+    assert not c[0].any() and not c[:, 30:].any()
+
+
+def test_lidar_seed_prompts_only_uncovered_pieces():
+    fp = gpd.GeoDataFrame(geometry=[box(0, 0, 40, 40)], crs=CRS)
+    lidar = gpd.GeoDataFrame(geometry=[box(-1, -1, 41, 41),          # house + eave strip only
+                                       box(0, 0, 70, 40),            # house + 30 ft addition
+                                       box(200, 200, 220, 230)], crs=CRS)  # garage not in footprints
+    seeds = lidar_seed_prompts(lidar, fp)
+    assert sorted(round(a) for a in seeds.area) == [600, 1200]
+    bp = box_prompts(fp, seeds)
+    assert bp["prompt"].tolist() == ["footprint", "lidar", "lidar"]
+
+
+class EchoBoxSegmenter(TileSegmenter):
+    """Returns the box itself as a mask, tagged like the SAM segmenters do."""
+
+    def segment(self, rgb, boxes, prompts):
+        out = []
+        for i, (c0, r0, c1, r1) in enumerate(boxes):
+            m = np.zeros(rgb.shape[:2], bool)
+            m[int(r0):int(r1), int(c0):int(c1)] = True
+            out.append(("roof", m, 0.9, f"box:{i}"))
+        return out
+
+
+def test_box_sources_carried_to_polygons(tmp_path):
+    from hrroofs.aoi import Grid
+
+    W = H = 512
+    g = Grid(12124000, 3491000, W, H, 1.0)
+    img = write_raster(tmp_path / "img.tif", np.full((3, H, W), 128, "uint8"), g)
+    fp = gpd.GeoDataFrame(geometry=[box(12124050, 3490900, 12124090, 3490940)], crs=CRS)
+    seeds = gpd.GeoDataFrame({"prompt": ["lidar"]}, geometry=[box(12124300, 3490700, 12124330, 3490730)], crs=CRS)
+    out = segment_raster(img, EchoBoxSegmenter(), tmp_path / "o", footprints=box_prompts(fp, seeds),
+                         windows=tile_windows(W, H))
+    assert sorted(out["source"]) == ["footprint_box", "lidar_box"]

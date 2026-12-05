@@ -77,7 +77,8 @@ def test_stratified_template_and_pending(tmp_path):
     assert len(written) == 50 and set(written["seed"]) == {7}
     import pyogrio
 
-    assert {n for n, _ in pyogrio.list_layers(path)} == {"parcels", "roof", "impervious", "overhang"}
+    assert {n: t for n, t in pyogrio.list_layers(path)} == {
+        "parcels": "Polygon", "roof": "Polygon", "impervious": "Polygon", "overhang": "Polygon"}
     assert load_ground_truth(path) is None
     assert evaluate(None, {}) == {"status": PENDING}
     md = metrics_markdown({"status": PENDING})

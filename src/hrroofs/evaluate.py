@@ -197,9 +197,13 @@ def evaluate(gt: dict | None, predictions: dict, pred_overhang_on_gt=None,
             "overall": allm.to_dict(), "per_stratum": per,
             "weighted": {k: weighted(per, weights, k) for k in ("precision", "recall", "f1", "mean_best_iou")},
         }
-    if predictions.get("impervious") is not None and gt.get("impervious") is not None and len(gt["impervious"]):
-        res["impervious"] = pixel_confusion(predictions["impervious"].geometry,
-                                            gt["impervious"].geometry, labelled.geometry)
+    if predictions.get("impervious") is not None:
+        # labellers draw driveways/patios/pools only; roofs are added from the roof layer
+        gt_imp = list(gt["roof"].geometry)
+        if gt.get("impervious") is not None:
+            gt_imp += list(gt["impervious"].geometry)
+        res["impervious"] = pixel_confusion(predictions["impervious"].geometry, gt_imp,
+                                            labelled.geometry)
     if pred_overhang_on_gt is not None and gt.get("overhang") is not None:
         g_r = gt["roof"]
         res["overhang"] = overhang_error(pred_overhang_on_gt(g_r), gt_overhang_pct(g_r, gt["overhang"]))
@@ -271,5 +275,5 @@ def write_gt_template(path, parcels, strata_sample: pd.Series, strata_all: pd.Se
     for name, cols in schemas.items():
         e = gpd.GeoDataFrame({c: pd.Series(dtype="int64" if t == "int" else "object")
                               for c, t in cols.items()}, geometry=gpd.GeoSeries([], crs=CRS), crs=CRS)
-        e.to_file(path, layer=name, driver="GPKG")
+        e.to_file(path, layer=name, driver="GPKG", geometry_type="Polygon")
     return sample

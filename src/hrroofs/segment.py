@@ -85,8 +85,49 @@ def window_transform(win: Window, transform):
     return wtransform(RWindow(win.col, win.row, win.width, win.height), transform)
 
 
+def lidar_seed_prompts(lidar_roofs, footprints, opening_ft: float = 4.0, min_area_sqft: float = 100.0):
+    """Extra box-prompt seeds: LiDAR roof pieces not covered by any footprint (after an
+    ``opening_ft`` opening, > ``min_area_sqft``).  These let box-prompted SAM find
+    structures the footprint layer lacks (additions, new garages), which footprint boxes
+    alone never can.  Returns a GeoDataFrame with ``prompt='lidar'``."""
+    import geopandas as gpd
+    from shapely.ops import unary_union
+
+    near = footprints.sindex
+    out = []
+    for g in lidar_roofs.geometry:
+        idx = near.query(g, predicate="intersects")
+        d = g.difference(unary_union(footprints.geometry.values[idx])) if len(idx) else g
+        d = d.buffer(-opening_ft, join_style="mitre").buffer(opening_ft, join_style="mitre")
+        out += [p for p in getattr(d, "geoms", [d]) if p.geom_type == "Polygon" and p.area > min_area_sqft]
+    return gpd.GeoDataFrame({"prompt": "lidar"}, index=range(len(out)), geometry=out, crs=CRS)
+
+
+def box_prompts(footprints, lidar_seeds=None):
+    """Footprints (prompt='footprint') plus optional LiDAR seeds, one GeoDataFrame."""
+    import geopandas as gpd
+    import pandas as pd
+
+    fp = footprints[["geometry"]].assign(prompt="footprint")
+    if lidar_seeds is None or not len(lidar_seeds):
+        return fp.reset_index(drop=True)
+    return gpd.GeoDataFrame(pd.concat([fp, lidar_seeds[["geometry", "prompt"]]], ignore_index=True), crs=CRS)
+
+
+def clip_to_box(mask: np.ndarray, box, margin_px: int = 2) -> np.ndarray:
+    """Zero a SAM mask outside its prompt box (plus a small margin): box prompts cannot
+    legitimately produce yard / canopy / parking-lot bleed far outside the box."""
+    h, w = mask.shape
+    c0, r0, c1, r1 = box
+    c0, r0 = max(0, int(np.floor(c0)) - margin_px), max(0, int(np.floor(r0)) - margin_px)
+    c1, r1 = min(w, int(np.ceil(c1)) + margin_px), min(h, int(np.ceil(r1)) + margin_px)
+    out = np.zeros_like(mask, dtype=bool)
+    out[r0:r1, c0:c1] = mask[r0:r1, c0:c1]
+    return out
+
+
 def footprint_boxes(footprints, tile_transform, width: int, height: int, pad_ft: float = 4.0):
-    """Pixel-space xyxy boxes for footprints whose padded bbox lies fully inside the tile."""
+    """Pixel-space xyxy boxes for prompt polygons whose padded bbox lies fully inside the tile."""
     if footprints is None or len(footprints) == 0:
         return np.zeros((0, 4)), []
     inv = ~tile_transform
@@ -148,7 +189,9 @@ class _SamBoxMixin:
                                                          boxes=tb, multimask_output=False)
             ms.append(masks[:, 0].cpu().numpy())
             qs.append(iou[:, 0].float().cpu().numpy())
-        return np.concatenate(ms), np.concatenate(qs)
+        masks = np.concatenate(ms)
+        masks = np.stack([clip_to_box(m, b) for m, b in zip(masks, boxes_xyxy, strict=True)])
+        return masks, np.concatenate(qs)
 
 
 class SamBoxSegmenter(_SamBoxMixin, TileSegmenter):
@@ -182,7 +225,7 @@ class SamBoxSegmenter(_SamBoxMixin, TileSegmenter):
         with self.torch.inference_mode():
             self.predictor.set_image(rgb)
             masks, iou = self._sam(rgb, boxes)
-        return [("roof", m, float(q), "footprint_box") for m, q in zip(masks, iou, strict=True)]
+        return [("roof", m, float(q), f"box:{i}") for i, (m, q) in enumerate(zip(masks, iou, strict=True))]
 
 
 class LangSamSegmenter(_SamBoxMixin, TileSegmenter):
@@ -224,8 +267,8 @@ class LangSamSegmenter(_SamBoxMixin, TileSegmenter):
                     out.append((label, m, float(lg) * float(q), "text"))
             if len(boxes):
                 masks, iou = self._sam(rgb, boxes)
-                for m, q in zip(masks, iou, strict=True):
-                    out.append(("roof", m, float(q), "footprint_box"))
+                for i, (m, q) in enumerate(zip(masks, iou, strict=True)):
+                    out.append(("roof", m, float(q), f"box:{i}"))
         return out
 
 
@@ -236,11 +279,15 @@ def segment_tile(segmenter: TileSegmenter, rgb, win: Window, transform, full_w, 
     import pandas as pd
 
     tt = window_transform(win, transform)
-    boxes, _ = footprint_boxes(footprints, tt, win.width, win.height)
+    boxes, ids = footprint_boxes(footprints, tt, win.width, win.height)
+    kinds = (footprints.loc[ids, "prompt"].tolist() if footprints is not None and "prompt" in footprints
+             else ["footprint"] * len(ids))
     edges = inner_edges(win, full_w, full_h)
     parts = []
     n_drop = 0
     for label, mask, score, source in segmenter.segment(rgb, boxes, prompts):
+        if source.startswith("box:"):
+            source = f"{kinds[int(source[4:])]}_box"
         if touches_inner_edge(mask, edges):
             n_drop += 1
             continue

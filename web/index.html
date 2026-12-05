@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Larchmont Roof Analysis</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="maps">
+    <div id="map-left" class="map"></div>
+    <div id="map-right" class="map"></div>
+    <div id="swipe" role="slider" aria-label="Swipe between left and right views" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"><span></span></div>
+    <div class="side-label left" id="label-left">VBMP 2025 · leaf-off</div>
+    <div class="side-label right" id="label-right">NAIP 2023 · leaf-on (CIR)</div>
+  </div>
+
+  <aside id="panel">
+    <h1>Larchmont roofs</h1>
+    <p class="sub">SAM + 3DEP 2024 LiDAR · Norfolk, VA</p>
+
+    <section>
+      <h2>Right side of swipe</h2>
+      <label><input type="radio" name="right" value="naip" checked> NAIP 2023 leaf-on (colour-infrared)</label>
+      <label><input type="radio" name="right" value="ndsm"> LiDAR nDSM (Feb 2024)</label>
+      <label><input type="radio" name="right" value="vgin"> VBMP 2025 (same as left)</label>
+    </section>
+
+    <section>
+      <h2>Overlays</h2>
+      <label><input type="checkbox" data-layer="footprints" checked> <i class="sw" style="--c:#ffd400"></i> HRGeo footprints</label>
+      <label><input type="checkbox" data-layer="roofs" checked> <i class="sw" style="--c:#ff4d4d"></i> AI roofs (overhang shading)</label>
+      <label><input type="checkbox" data-layer="flags" checked> <i class="sw" style="--c:#ff00ff"></i> Possible additions <small>(magenta: no permit · cyan: permit · dashed white: height unverified)</small></label>
+      <label><input type="checkbox" data-layer="parcels"> <i class="sw grad"></i> Impervious ratio by parcel</label>
+      <label><input type="checkbox" data-layer="aoi" checked> <i class="sw" style="--c:#ff9900"></i> AOI</label>
+    </section>
+
+    <section>
+      <h2>Overhang shown</h2>
+      <label><input type="radio" name="oh" value="overhang_leafoff_pct" checked> Leaf-off structural (LiDAR)</label>
+      <label><input type="radio" name="oh" value="overhang_leafon_pct"> Leaf-on canopy cover (NAIP NDVI)</label>
+    </section>
+
+    <section id="summary"><h2>Run</h2><dl></dl></section>
+    <p class="note">Flags are candidates for review, not findings. Click a feature for details.</p>
+  </aside>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

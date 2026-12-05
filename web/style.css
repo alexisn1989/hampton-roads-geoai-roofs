@@ -1,0 +1,38 @@
+:root {
+  --bg: #ffffff;
+  --fg: #1d1f24;
+  --muted: #5b616e;
+  --line: #d9dce3;
+  --accent: #ff4d4d;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #16181d; --fg: #e8eaf0; --muted: #9aa1ae; --line: #2d313a; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+#maps { position: absolute; inset: 0 320px 0 0; }
+.map { position: absolute; inset: 0; }
+#map-right { clip-path: inset(0 0 0 50%); }
+#swipe { position: absolute; top: 0; bottom: 0; left: 50%; width: 4px; margin-left: -2px; background: #fff; cursor: ew-resize; z-index: 5; box-shadow: 0 0 6px rgba(0,0,0,.5); }
+#swipe span { position: absolute; top: 50%; left: -14px; width: 32px; height: 32px; margin-top: -16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.4); }
+#swipe span::before { content: "⟷"; position: absolute; inset: 0; display: grid; place-items: center; color: #333; font-size: 16px; }
+.side-label { position: absolute; top: 10px; z-index: 4; padding: 4px 8px; border-radius: 4px; background: rgba(0,0,0,.65); color: #fff; font-size: 12px; pointer-events: none; }
+.side-label.left { left: 10px; }
+.side-label.right { right: 10px; }
+#panel { position: absolute; top: 0; right: 0; bottom: 0; width: 320px; overflow-y: auto; padding: 16px; border-left: 1px solid var(--line); background: var(--bg); }
+h1 { margin: 0; font-size: 20px; }
+.sub { margin: 2px 0 12px; color: var(--muted); }
+h2 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+label { display: flex; align-items: center; gap: 6px; margin: 4px 0; cursor: pointer; }
+.sw { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--c); border-radius: 2px; }
+.sw.grad { border: 0; background: linear-gradient(90deg, #2c7bb6, #ffffbf, #d7191c); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 0; font-size: 12px; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+.note { color: var(--muted); font-size: 12px; }
+.maplibregl-popup-content { color: #1d1f24; font-size: 12px; }
+.maplibregl-popup-content table td:first-child { color: #5b616e; padding-right: 8px; }
+@media (max-width: 760px) {
+  #maps { inset: 0 0 45% 0; }
+  #panel { top: 55%; width: 100%; border-left: 0; border-top: 1px solid var(--line); }
+}
