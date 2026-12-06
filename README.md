@@ -101,12 +101,17 @@ prompts) output replaces the CPU box-only run**, and none is validated until gro
 | Roofs with ≥ 25% overhang | **944** leaf-off structural (LiDAR) · **1,855** leaf-on canopy cover (NAIP NDVI) |
 | Footprint-delta flags, residential parcels (attached to a footprint = possible addition) | 551 *no permit on record* · 48 *permit found* · 914 *height unverified* |
 | Footprint-delta flags, residential (structure not in the footprint layer) | 61 no permit · 5 permit found · 16 height unverified |
-| Non-residential delta pieces (set aside, `outputs/footprint_delta_nonresidential.csv`) | 271 |
+| Non-residential delta pieces (set aside in a local CSV) | 271 |
 | Impervious ratio, median parcel | 0.35 (SAM roofs only: the box-only run has no driveways/pools) · 0.34 NDVI baseline |
 
-`outputs/possible_additions.csv` (1,595 rows): parcel GPIN, address, property use, kind, tier,
-area, median nDSM, multi-return, leaf-off NDVI, permit numbers, year built. No owner information.
-**It is a list of places to look at, not a finding that anything is unpermitted.**
+**Per-parcel candidate lists are produced locally and intentionally not published.** Notebook 04
+writes `outputs/possible_additions.csv` (parcel ID, address, kind, tier, area, heights, permit
+numbers, year built; never owner information) and `outputs/footprint_delta_nonresidential.csv`
+to your machine only; both are gitignored. Everything committed (this README, the notebooks'
+saved outputs, the spot-check figures and the viewer's `web/data` layers) refers to flags by an
+anonymous flag ID and carries no address, parcel ID or permit number. Note that the viewer's
+flag outlines and the spot-check image chips still show *where* each flag is. A flag is a
+place to look, not a finding that anything is unpermitted.
 
 ![LiDAR products](docs/lidar_products.png)
 <!-- RESULTS:END -->
@@ -130,31 +135,30 @@ types are coarse.
 
 **Random sample of 10 verified flags (seed 7), the honest picture:**
 
-| # | Address | Kind | Verdict |
-|---|---|---|---|
-| 1549 | 1523 Cedar LA | not in footprints | plausible: roofed building at the end of the driveway, no footprint |
-| 1561 | 1541 Magnolia AV | not in footprints | **false positive**: tree canopy (leaf-off NDVI 0.38, just under the 0.41 veto) |
-| 1303 | 1611 49th ST | attached | **false positive**: strip along the roof edge (roof lean / footprint offset) |
-| 1014 | 6220 Rolfe AV | attached | plausible: rear extension past the footprint |
-| 1558 | 5100 Studeley AV | not in footprints | uncertain: dark square in the yard, outbuilding or evergreen |
-| 1106 | 1352 Brunswick AV | attached | uncertain: rear of house under canopy |
-| 1477 | 6011 Upper Brandon PL | attached, permit found | uncertain: dark area between buildings (shadow?) |
-| 1593 | 1325 Cedar LA | not in footprints, permit found | plausible: new white-roofed accessory building |
-| 1555 | 1011 Manchester AV | not in footprints | **false positive**: trees beside a large building |
-| 1030 | 6020 Westwood TERR | attached | **false positive**: narrow strip along the side of the house |
+| Flag | Kind | Verdict |
+|---|---|---|
+| #1549 | not in footprints | plausible: roofed building at the end of the driveway, no footprint |
+| #1561 | not in footprints | **false positive**: tree canopy (leaf-off NDVI 0.38, just under the 0.41 veto) |
+| #1303 | attached | **false positive**: strip along the roof edge (roof lean / footprint offset) |
+| #1014 | attached | plausible: rear extension past the footprint |
+| #1558 | not in footprints | uncertain: dark square in the yard, outbuilding or evergreen |
+| #1106 | attached | uncertain: rear of house under canopy |
+| #1477 | attached, permit found | uncertain: dark area between buildings (shadow?) |
+| #1593 | not in footprints, permit found | plausible: new white-roofed accessory building |
+| #1555 | not in footprints | **false positive**: trees beside a large building |
+| #1030 | attached | **false positive**: narrow strip along the side of the house |
 
 → 3 plausible, 3 uncertain, **4 false positives**. Precision of the verified tiers is roughly
 30-60% on this sample. The "height unverified" tier was not spot-checked as a whole and is
 expected to be noisier (SAM spill onto low surfaces).
 
 **Largest 5 of each kind:** all 5 *not in footprint layer* are whole houses missing from the
-HRGeo layer (1005 Manchester AV, built 1991; 850 Jamestown CRES, 2014, permit found; 1055
-Hanover AV, 2015; 6131 Studeley AV, 2014; 5916 Powhatan AV, 2023), so the footprint layer has
-gaps, not just staleness. Of the 5 largest *attached*: 6409 Eleanor CT is a 2023 rebuild with a
-permit on record (footprint shows the old house), 1321 Surrey CRES and 1337 Monterey AV (built
-2021) show roofs that differ from their footprints (plausible), 1225 Sussex PL is a **false
-positive** (dark tree/shadow, 8.5 ft) and 813 Jamestown CRES is a **false positive** (roof lean
-along a townhouse row).
+HRGeo layer (flags #1530, #1531, #1532, #1533 and #1591; built 1991-2023 per the assessment roll,
+one with a permit on record), so the footprint layer has gaps, not just staleness. Of the 5 largest
+*attached*: #1466 is a recent rebuild with a permit on record (the footprint shows the old house),
+#915 and #918 show roofs that differ from their footprints (plausible), #916 is a **false
+positive** (dark tree/shadow, 8.5 ft) and #917 is a **false positive** (roof lean along a
+townhouse row).
 
 Failure modes, in order of frequency: tree canopy (evergreen crowns pass the LiDAR tests;
 the leaf-off NDVI veto only catches the greenest), roof-lean / registration strips along long
@@ -206,7 +210,7 @@ notebooks/   01 fetch · 02 LiDAR nDSM · 03 SAM (Colab) · 04 fusion + eval   (
 src/hrroofs/ aoi · fetch · lidar · segment · vectorize · fusion · evaluate · report
 groundtruth/ template.gpkg (50 stratified parcels + empty roof/impervious/overhang) · HOWTO.md
 web/         MapLibre viewer + small GeoJSON / PNG layers in web/data
-outputs/     summary.json · metrics.json · possible_additions.csv · lidar_seed_prompts.geojson
+outputs/     summary.json · metrics.json · lidar_seed_prompts.geojson  (candidate CSVs: local only)
 scripts/     run_sam_cpu_boxes.py · viewer_check.js · make_gif.py
 pipelines/   ndsm_pdal.json (optional PDAL equivalent of lidar.py)
 tests/       synthetic pytest suite (no network, no GPU)
@@ -239,7 +243,7 @@ data/        gitignored cache (imagery, LAZ, rasters, SAM output)
 * **Footprint layer date.** HRGeo publishes no capture date; the layer's metadata creation date
   (2025-02-11) opens the permit window. Houses built in 1991-2023 are missing from it, so
   "not in footprint layer" says more about the layer than about the owners.
-* **Permits** are matched by GPIN only (Building and Zoning types, excluding reroof/solar,
+* **Permits** are matched by parcel ID (GPIN) only (Building and Zoning types, excluding reroof/solar,
   demolition, homestay), on or after the footprint layer date.
 * **CRS.** EPSG:6595 (NAD83(2011)) to EPSG:2284 (NAD83) is a null datum shift in PROJ here;
   sub-metre datum differences are ignored.

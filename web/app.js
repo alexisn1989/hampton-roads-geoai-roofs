@@ -122,10 +122,9 @@ function popupHtml(layer, p) {
   if (layer === "flags") {
     const title = p.kind === "not in footprint layer" ? "Structure not in footprint layer" : "Possible addition";
     return `<b>${title} #${p.flag_id}</b><table>
-      <tr><td>Address</td><td>${p.address ?? "–"}</td></tr><tr><td>GPIN</td><td>${p.GPIN}</td></tr>
       <tr><td>Kind</td><td>${p.kind}</td></tr><tr><td>Tier</td><td>${p.tier}</td></tr><tr><td>Area</td><td>${fmt(p.area_sqft, 0)} sqft</td></tr>
-      <tr><td>Median nDSM</td><td>${fmt(p.ndsm_med_ft)} ft</td></tr><tr><td>Permits since footprints</td><td>${p.n_permits}</td></tr>
-      <tr><td>Year built</td><td>${fmt(p.year_built, 0)}</td></tr></table><i>Candidate for review only.</i>`;
+      <tr><td>Median nDSM</td><td>${fmt(p.ndsm_med_ft)} ft</td></tr></table>
+      <i>Candidate for review only; parcel details are kept offline.</i>`;
   }
   if (layer === "roofs") {
     return `<b>Roof</b><table><tr><td>Source</td><td>${p.source}</td></tr>
@@ -133,7 +132,7 @@ function popupHtml(layer, p) {
       <tr><td>Overhang leaf-off</td><td>${fmt(p.overhang_leafoff_pct)}%</td></tr>
       <tr><td>Canopy cover leaf-on</td><td>${fmt(p.overhang_leafon_pct)}%</td></tr></table>`;
   }
-  return `<b>Parcel ${p.GPIN}</b><table>
+  return `<b>Parcel</b><table>
     <tr><td>Impervious (AI)</td><td>${fmt(100 * p.impervious_ratio)}%</td></tr>
     <tr><td>Non-veg (NDVI baseline)</td><td>${fmt(100 * p.impervious_ratio_ndvi)}%</td></tr>
     <tr><td>Pool</td><td>${fmt(p.pool_sqft, 0)} sqft</td></tr>

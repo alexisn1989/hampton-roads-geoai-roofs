@@ -15,3 +15,7 @@ venv/
 build/
 dist/
 web/.screenshots/
+
+# per-parcel candidate lists (addresses, parcel IDs): produced locally, never published
+outputs/possible_additions.csv
+outputs/footprint_delta_nonresidential.csv
